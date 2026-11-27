@@ -4,7 +4,7 @@ import Sidebar from "../components/Sidebar";
 import Topbar from "../components/Topbar";
 import PaymentSmsActions from "../components/PaymentSmsActions";
 import { db } from "../firebase";
-import { getCustomers, getPaymentsForDate, recordPayment } from "../services/customerService";
+import { getCustomers, getMissedInstallmentsForDate, getPaymentsForDate, recordMissedInstallment, recordPayment } from "../services/customerService";
 import "./Collections.css";
 
 const money = (value) => `LKR ${Number(value || 0).toLocaleString("en-LK")}`;
@@ -17,6 +17,7 @@ function Collections() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [customers, setCustomers] = useState([]);
   const [payments, setPayments] = useState([]);
+  const [missedToday, setMissedToday] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -25,8 +26,8 @@ function Collections() {
   const loadCollections = useCallback(async () => {
     setLoading(true); setError("");
     try {
-      const [customerRows, paymentRows] = await Promise.all([getCustomers(db), getPaymentsForDate(db)]);
-      setCustomers(customerRows); setPayments(paymentRows);
+      const [customerRows, paymentRows, missedRows] = await Promise.all([getCustomers(db), getPaymentsForDate(db), getMissedInstallmentsForDate(db)]);
+      setCustomers(customerRows); setPayments(paymentRows); setMissedToday(missedRows);
     } catch (err) { setError(err.message || "Could not load today’s collections."); }
     finally { setLoading(false); }
   }, []);
@@ -47,6 +48,7 @@ function Collections() {
     if (!current || paymentTime >= currentTime) result[payment.customerId] = payment;
     return result;
   }, {}), [payments]);
+  const missedTodayByCustomer = useMemo(() => missedToday.reduce((result, item) => { result[item.customerId] = true; return result; }, {}), [missedToday]);
   const activeCustomers = customers.filter((customer) => customer.status === "active");
   const collectionCustomers = customers.filter((customer) => customer.status === "active" || todayByCustomer[customer.id] > 0);
   const totalCollected = payments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
@@ -63,6 +65,16 @@ function Collections() {
       setSuccess(`Collected ${money(amount)} from ${customer.name}.`);
       await loadCollections();
     } catch (err) { setError(err.message || "Could not record this collection."); }
+    finally { setCollectingId(""); }
+  };
+
+  const markMissed = async (customer, amount) => {
+    setCollectingId(customer.id); setError(""); setSuccess("");
+    try {
+      await recordMissedInstallment(db, customer, { amount, missedDate: localDate() });
+      setSuccess(`Recorded ${money(amount)} in arrears for ${customer.name}.`);
+      await loadCollections();
+    } catch (err) { setError(err.message || "Could not record the missed installment."); }
     finally { setCollectingId(""); }
   };
 
@@ -88,12 +100,14 @@ function Collections() {
               const collected = todayByCustomer[customer.id] || 0;
               const due = Math.max(0, Math.min(expected - collected, balance));
               const isPaid = expected > 0 && (due <= 0 || balance <= 0);
+              const isMissed = Boolean(missedTodayByCustomer[customer.id]);
               const payment = latestPaymentByCustomer[customer.id];
               return <article className="collection-mobile-card" key={customer.id}>
                 <div className="collection-mobile-heading"><Link className="collection-customer-link" to={`/customers/${customer.id}`}>{customer.name}</Link><span className={`status-badge ${isPaid ? "active" : "due"}`}>{expected <= 0 ? "No daily amount" : isPaid ? "Collected" : collected > 0 ? "Partially collected" : "Due"}</span></div>
                 <a className="collection-mobile-phone" href={`tel:${customer.phone}`}>{customer.phone || "No phone number"}</a>
                 <div className="collection-mobile-values"><div><span>Expected</span><strong>{money(expected)}</strong></div><div><span>Collected</span><strong>{money(collected)}</strong></div><div><span>Balance</span><strong>{money(balance)}</strong></div></div>
                 <button className="collect-button collection-mobile-collect" disabled={isPaid || collectingId === customer.id || expected <= 0} onClick={() => collectToday(customer, due)}>{collectingId === customer.id ? "Saving…" : isPaid ? "Collected" : `Collect ${money(due)}`}</button>
+                {!isPaid && due > 0 && <button className="adjustment-button" disabled={isMissed || collectingId === customer.id} onClick={() => markMissed(customer, due)}>{isMissed ? "Marked in arrears" : "Mark installment in arrears"}</button>}
                 {payment && <PaymentSmsActions db={db} customer={customer} payment={payment} />}
               </article>;
             })}</div>
@@ -104,12 +118,13 @@ function Collections() {
                 const collected = todayByCustomer[customer.id] || 0;
                 const due = Math.max(0, Math.min(expected - collected, balance));
                 const isPaid = expected > 0 && (due <= 0 || balance <= 0);
+                const isMissed = Boolean(missedTodayByCustomer[customer.id]);
                 const payment = latestPaymentByCustomer[customer.id];
                 return <tr key={customer.id}>
                   <td><div className="customer-name"><div className="customer-avatar">{customer.name?.charAt(0)?.toUpperCase()}</div><Link className="collection-customer-link" to={`/customers/${customer.id}`}>{customer.name}</Link></div></td>
                   <td>{customer.phone || "—"}</td><td>{money(expected)}</td><td>{money(collected)}</td><td>{money(balance)}</td>
                   <td><span className={`status-badge ${isPaid ? "active" : "due"}`}>{expected <= 0 ? "No daily amount" : isPaid ? "Collected" : collected > 0 ? "Partially Collected" : "Due"}</span></td>
-                  <td><div className="collection-actions"><button className="collect-button" disabled={isPaid || collectingId === customer.id || expected <= 0} onClick={() => collectToday(customer, due)}>{collectingId === customer.id ? "Saving…" : isPaid ? "Collected" : `Collect ${money(due)}`}</button></div>{payment && <PaymentSmsActions db={db} customer={customer} payment={payment} />}</td>
+                  <td><div className="collection-actions"><button className="collect-button" disabled={isPaid || collectingId === customer.id || expected <= 0} onClick={() => collectToday(customer, due)}>{collectingId === customer.id ? "Saving…" : isPaid ? "Collected" : `Collect ${money(due)}`}</button>{!isPaid && due > 0 && <button className="adjustment-button" disabled={isMissed || collectingId === customer.id} onClick={() => markMissed(customer, due)}>{isMissed ? "Marked in arrears" : "Mark in arrears"}</button>}</div>{payment && <PaymentSmsActions db={db} customer={customer} payment={payment} />}</td>
                 </tr>;
               })}
             </tbody></table></div></>}

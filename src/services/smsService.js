@@ -1,4 +1,4 @@
-import { doc, getDoc, runTransaction, serverTimestamp, updateDoc } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, query, runTransaction, serverTimestamp, updateDoc, where } from "firebase/firestore";
 import { auth } from "../firebase";
 
 const signedInOwnerId = () => {
@@ -26,6 +26,10 @@ export async function preparePaymentSms(db, customerId, paymentId, language = "e
   const customerRef = doc(db, "customers", customerId);
   const paymentRef = doc(db, "payments", paymentId);
   const historyRef = doc(db, "smsHistory", paymentId);
+  const arrearsSnapshot = await getDocs(query(collection(db, "missedInstallments"), where("ownerId", "==", ownerId), where("customerId", "==", customerId)));
+  const arrears = arrearsSnapshot.docs.map((item) => item.data());
+  const arrearsTotal = arrears.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+  const arrearsDates = arrears.map((item) => asDate(item.missedDate).toLocaleDateString(language === "si" ? "si-LK" : "en-LK", { day: "2-digit", month: "short", year: "numeric" })).join(", ");
   const receipt = await runTransaction(db, async (transaction) => {
     const [customerSnapshot, paymentSnapshot, historySnapshot] = await Promise.all([
       transaction.get(customerRef), transaction.get(paymentRef), transaction.get(historyRef),
@@ -48,21 +52,21 @@ export async function preparePaymentSms(db, customerId, paymentId, language = "e
     if (Number.isNaN(paymentDate.getTime())) throw new Error("This payment has an invalid payment date.");
     const paymentDateLabel = paymentDate.toLocaleDateString(language === "si" ? "si-LK" : "en-LK", { day: "2-digit", month: "short", year: "numeric" });
     const message = language === "si"
-      ? `ආයුබෝවන් ${customer.name.trim()},\n\nඔබගේ ${money(amountPaid)} ක ගෙවීම අපට ලැබී ඇත.\n\nඔබගේ ණය මුදලේ ඉතිරි ශේෂය ${money(remainingBalance)} කි.\n\nගෙවූ දිනය: ${paymentDateLabel}.\n\nඔබගේ ගෙවීමට ස්තූතියි.`
-      : `Dear ${customer.name.trim()},\n\nWe have received your payment of ${money(amountPaid)}.\n\nYour remaining loan balance is ${money(remainingBalance)}.\n\nPayment date: ${paymentDateLabel}.\n\nThank you for your payment.`;
+      ? `ආයුබෝවන් ${customer.name.trim()},\n\nඔබගේ ${money(amountPaid)} ක ගෙවීම අපට ලැබී ඇත.\n\nඔබගේ ණය මුදලේ ඉතිරි ශේෂය ${money(remainingBalance)} කි.\n\nගෙවූ දිනය: ${paymentDateLabel}.\n\nවාරික හිඟය: ${money(arrearsTotal)}${arrearsDates ? ` (${arrearsDates})` : ""}.\n\nඔබගේ ගෙවීමට ස්තූතියි.`
+      : `Dear ${customer.name.trim()},\n\nWe have received your payment of ${money(amountPaid)}.\n\nYour remaining loan balance is ${money(remainingBalance)}.\n\nPayment date: ${paymentDateLabel}.\n\nInstallments in arrears: ${money(arrearsTotal)}${arrearsDates ? ` (${arrearsDates})` : ""}.\n\nThank you for your payment.`;
     if (!message.trim()) throw new Error("Could not generate the payment receipt.");
     if (!historySnapshot.exists()) {
       transaction.set(historyRef, {
         ownerId,
         customerId, customerName: customer.name.trim(), phoneNumber: recipient, paymentId,
-        amountPaid, remainingBalance, messageContent: message, status: "NOT_SENT",
+        amountPaid, remainingBalance, arrearsTotal, messageContent: message, status: "NOT_SENT",
         timestamp: serverTimestamp(), updatedAt: serverTimestamp(),
       });
     } else {
       transaction.set(historyRef, {
         ownerId,
         customerId, customerName: customer.name.trim(), phoneNumber: recipient,
-        amountPaid, remainingBalance, messageContent: message, updatedAt: serverTimestamp(),
+        amountPaid, remainingBalance, arrearsTotal, messageContent: message, updatedAt: serverTimestamp(),
       }, { merge: true });
     }
     return { recipient, message };

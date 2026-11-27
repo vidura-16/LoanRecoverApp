@@ -4,7 +4,7 @@ import Sidebar from "../components/Sidebar";
 import Topbar from "../components/Topbar";
 import PaymentSmsActions from "../components/PaymentSmsActions";
 import { db } from "../firebase";
-import { adjustCustomerInterest, getCustomer, getCustomerAdjustments, getCustomerPayments, recordPayment, toDate } from "../services/customerService";
+import { adjustCustomerInterest, getCustomer, getCustomerAdjustments, getCustomerPayments, getMissedInstallments, recordPayment, toDate } from "../services/customerService";
 import "./CustomerProfile.css";
 
 const money = (value) => `LKR ${Number(value || 0).toLocaleString("en-LK")}`;
@@ -17,6 +17,7 @@ function CustomerProfile() {
   const [customer, setCustomer] = useState(null);
   const [payments, setPayments] = useState([]);
   const [adjustments, setAdjustments] = useState([]);
+  const [missedInstallments, setMissedInstallments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState(location.state?.notice || "");
@@ -31,9 +32,9 @@ function CustomerProfile() {
   const load = useCallback(async () => {
     setLoading(true); setError("");
     try {
-      const [nextCustomer, nextPayments, nextAdjustments] = await Promise.all([getCustomer(db, customerId), getCustomerPayments(db, customerId), getCustomerAdjustments(db, customerId)]);
+      const [nextCustomer, nextPayments, nextAdjustments, nextMissed] = await Promise.all([getCustomer(db, customerId), getCustomerPayments(db, customerId), getCustomerAdjustments(db, customerId), getMissedInstallments(db, customerId)]);
       if (!nextCustomer) { setError("Customer not found."); setCustomer(null); return; }
-      setCustomer(nextCustomer); setPayments(nextPayments); setAdjustments(nextAdjustments);
+      setCustomer(nextCustomer); setPayments(nextPayments); setAdjustments(nextAdjustments); setMissedInstallments(nextMissed);
     } catch (err) { setError(err.message || "Could not load customer profile."); }
     finally { setLoading(false); }
   }, [customerId]);
@@ -75,6 +76,7 @@ function CustomerProfile() {
           <div className="table-wrapper payment-history-table"><table><thead><tr><th>Date</th><th>Amount</th><th>Method</th><th>Balance After Payment</th><th>SMS receipt</th></tr></thead><tbody>{payments.map((payment) => <tr key={payment.id}><td>{displayDate(payment.paymentDate)}</td><td>{money(payment.amount)}</td><td>{payment.paymentMethod || "—"}</td><td>{money(payment.balanceAfterPayment)}</td><td><PaymentSmsActions db={db} customer={customer} payment={payment} /></td></tr>)}</tbody></table></div>
         </>}</section>
         <section className="profile-card payment-history"><div className="history-heading"><div><h3>Interest Adjustment Ledger</h3><p>Manual changes to the scheduled interest</p></div></div>{adjustments.length === 0 ? <div className="history-empty">No interest adjustments recorded.</div> : <div className="table-wrapper"><table><thead><tr><th>Date</th><th>Previous Interest</th><th>Adjusted Interest</th><th>Balance After</th><th>Reason</th></tr></thead><tbody>{adjustments.map((item) => <tr key={item.id}><td>{displayDate(item.createdAt)}</td><td>{money(item.previousInterest)}</td><td>{money(item.newInterest)}</td><td>{money(item.balanceAfterAdjustment)}</td><td>{item.reason}</td></tr>)}</tbody></table></div>}</section>
+        <section className="profile-card payment-history"><div className="history-heading"><div><h3>Installments in Arrears</h3><p>Missed dates and amounts are tracked separately from the loan balance.</p></div><strong>{money(missedInstallments.reduce((sum, item) => sum + Number(item.amount || 0), 0))}</strong></div>{missedInstallments.length === 0 ? <div className="history-empty">No missed installments recorded.</div> : <div className="table-wrapper"><table><thead><tr><th>Missed Date</th><th>Amount</th></tr></thead><tbody>{missedInstallments.map((item) => <tr key={item.id}><td>{displayDate(item.missedDate)}</td><td>{money(item.amount)}</td></tr>)}</tbody></table></div>}</section>
       </>}
     </section>
   </main>

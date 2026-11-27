@@ -16,6 +16,9 @@
 .collect-button { border: 0; color: white; background: #2563eb; }
 .collect-button:hover:not(:disabled) { background: #1d4ed8; }
 .collect-button:disabled { color: #6b7280; background: #e5e7eb; cursor: not-allowed; }
+.collection-list-card .adjustment-button { min-height: 34px; padding: 7px 10px; border: 1px solid #fcd34d; border-radius: 7px; color: #92400e; background: #fffbeb; font-size: 12px; font-weight: 600; cursor: pointer; }
+.collection-list-card .adjustment-button:hover:not(:disabled) { background: #fef3c7; }
+.collection-list-card .adjustment-button:disabled { opacity: .65; cursor: wait; }
 .message-button { border: 1px solid #d1d5db; color: #374151; background: white; }
 .message-button:hover { background: #f9fafb; }
 .message-button:disabled { color: #9ca3af; background: #f9fafb; cursor: not-allowed; }
@@ -41,6 +44,7 @@
   .collection-mobile-values span { color: #6b7280; font-size: 11px; }
   .collection-mobile-values strong { color: #1f2937; font-size: 12px; overflow-wrap: anywhere; }
   .collection-mobile-collect { width: 100%; min-height: 46px; margin: 2px 0 10px; font-size: 14px; }
+  .collection-mobile-card .adjustment-button { width: 100%; min-height: 42px; margin-bottom: 10px; font-size: 13px; }
   .collection-mobile-card .payment-sms-actions { min-width: 0; padding-top: 2px; }
   .collection-mobile-card .message-button, .collection-mobile-card .confirm-sms-button { min-height: 46px; flex: 1; font-size: 14px; }
   .collection-mobile-card .sms-status { width: 100%; }

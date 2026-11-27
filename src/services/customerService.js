@@ -121,6 +121,38 @@ export async function getCustomerPayments(db, customerId) {
     .sort((a, b) => asDate(b.paymentDate).getTime() - asDate(a.paymentDate).getTime());
 }
 
+export async function getMissedInstallments(db, customerId) {
+  const ownerId = signedInOwnerId();
+  const snapshot = await getDocs(query(collection(db, "missedInstallments"), where("ownerId", "==", ownerId), where("customerId", "==", customerId)));
+  return snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
+    .sort((a, b) => asDate(b.missedDate).getTime() - asDate(a.missedDate).getTime());
+}
+
+export async function getMissedInstallmentsForDate(db, date = new Date()) {
+  const ownerId = signedInOwnerId();
+  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const end = new Date(start);
+  end.setDate(end.getDate() + 1);
+  const snapshot = await getDocs(query(collection(db, "missedInstallments"), where("ownerId", "==", ownerId), where("missedDate", ">=", Timestamp.fromDate(start)), where("missedDate", "<", Timestamp.fromDate(end))));
+  return snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+}
+
+export async function recordMissedInstallment(db, customer, values) {
+  const ownerId = signedInOwnerId();
+  const missedDate = asDate(values.missedDate);
+  const amount = Number(values.amount);
+  if (Number.isNaN(missedDate.getTime()) || !Number.isFinite(amount) || amount <= 0) throw new Error("Enter a valid missed date and amount.");
+  const key = `${customer.id}_${values.missedDate}`;
+  const missedRef = doc(db, "missedInstallments", key);
+  const customerRef = doc(db, "customers", customer.id);
+  return runTransaction(db, async (transaction) => {
+    const [missedSnapshot, customerSnapshot] = await Promise.all([transaction.get(missedRef), transaction.get(customerRef)]);
+    if (!customerSnapshot.exists() || customerSnapshot.data().ownerId !== ownerId) throw new Error("Customer could not be found.");
+    if (missedSnapshot.exists()) throw new Error("A missed installment is already recorded for this date.");
+    transaction.set(missedRef, { ownerId, customerId: customer.id, customerName: customer.name, amount, missedDate: Timestamp.fromDate(missedDate), createdAt: Timestamp.now() });
+  });
+}
+
 export async function recordPayment(db, customer, values) {
   const ownerId = signedInOwnerId();
   const amount = Number(values.amount);
