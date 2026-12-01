@@ -51,22 +51,23 @@ export async function preparePaymentSms(db, customerId, paymentId, language = "e
     const paymentDate = asDate(payment.paymentDate);
     if (Number.isNaN(paymentDate.getTime())) throw new Error("This payment has an invalid payment date.");
     const paymentDateLabel = paymentDate.toLocaleDateString(language === "si" ? "si-LK" : "en-LK", { day: "2-digit", month: "short", year: "numeric" });
+    const totalAmountDue = remainingBalance + arrearsTotal;
     const message = language === "si"
-      ? `ආයුබෝවන් ${customer.name.trim()},\n\nඔබගේ ${money(amountPaid)} ක ගෙවීම අපට ලැබී ඇත.\n\nඔබගේ ණය මුදලේ ඉතිරි ශේෂය ${money(remainingBalance)} කි.\n\nගෙවූ දිනය: ${paymentDateLabel}.\n\nවාරික හිඟය: ${money(arrearsTotal)}${arrearsDates ? ` (${arrearsDates})` : ""}.\n\nඔබගේ ගෙවීමට ස්තූතියි.`
-      : `Dear ${customer.name.trim()},\n\nWe have received your payment of ${money(amountPaid)}.\n\nYour remaining loan balance is ${money(remainingBalance)}.\n\nPayment date: ${paymentDateLabel}.\n\nInstallments in arrears: ${money(arrearsTotal)}${arrearsDates ? ` (${arrearsDates})` : ""}.\n\nThank you for your payment.`;
+      ? `ආයුබෝවන් ${customer.name.trim()},\n\nඔබගේ ${money(amountPaid)} ක ගෙවීම අපට ලැබී ඇත.\n\nණය මුදලේ ඉතිරි ශේෂය: ${money(remainingBalance)}.\nවාරික හිඟය: ${money(arrearsTotal)}${arrearsDates ? ` (${arrearsDates})` : ""}.\nමුළු ගෙවිය යුතු මුදල: ${money(totalAmountDue)}.\n\nගෙවූ දිනය: ${paymentDateLabel}.\n\nඔබගේ ගෙවීමට ස්තූතියි.`
+      : `Dear ${customer.name.trim()},\n\nWe have received your payment of ${money(amountPaid)}.\n\nRemaining loan balance: ${money(remainingBalance)}.\nInstallments in arrears: ${money(arrearsTotal)}${arrearsDates ? ` (${arrearsDates})` : ""}.\nTotal amount due, including arrears: ${money(totalAmountDue)}.\n\nPayment date: ${paymentDateLabel}.\n\nThank you for your payment.`;
     if (!message.trim()) throw new Error("Could not generate the payment receipt.");
     if (!historySnapshot.exists()) {
       transaction.set(historyRef, {
         ownerId,
         customerId, customerName: customer.name.trim(), phoneNumber: recipient, paymentId,
-        amountPaid, remainingBalance, arrearsTotal, messageContent: message, status: "NOT_SENT",
+        amountPaid, remainingBalance, arrearsTotal, totalAmountDue, messageContent: message, status: "NOT_SENT",
         timestamp: serverTimestamp(), updatedAt: serverTimestamp(),
       });
     } else {
       transaction.set(historyRef, {
         ownerId,
         customerId, customerName: customer.name.trim(), phoneNumber: recipient,
-        amountPaid, remainingBalance, arrearsTotal, messageContent: message, updatedAt: serverTimestamp(),
+        amountPaid, remainingBalance, arrearsTotal, totalAmountDue, messageContent: message, updatedAt: serverTimestamp(),
       }, { merge: true });
     }
     return { recipient, message };
